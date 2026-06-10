@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Infinity Chat - Secure Real-Time Messaging</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<!-- Real-Time Push Notification Alert Banner -->
+<div id="notification-banner">
+  <span class="bell-icon">🔔</span>
+  <span id="notification-text">System update notice appears here...</span>
+  <button onclick="closeNotification()">×</button>
+</div>
+
+<!-- 1. AUTHENTICATION VIEW -->
+<div id="auth-view">
+  <div class="auth-header">
+    <h1>Infinity Chat</h1>
+    <p id="auth-subtitle">Enter credentials to join the secure lounge</p>
+  </div>
+  <div class="auth-tabs">
+    <button id="tab-login" class="auth-tab active" onclick="switchTab('login')">Sign In</button>
+    <button id="tab-register" class="auth-tab" onclick="switchTab('register')">Register</button>
+  </div>
+  <div class="auth-error" id="auth-error-box"></div>
+  <form class="auth-form" id="auth-form-el" onsubmit="handleAuthSubmit(event)">
+    <div class="form-group">
+      <label for="auth-username">Username</label>
+      <div class="input-wrapper">
+        <input type="text" id="auth-username" placeholder="Enter username..." required minlength="3" maxlength="15" autocomplete="username">
+      </div>
+    </div>
+    <div class="form-group">
+      <label for="auth-password">Password</label>
+      <div class="input-wrapper">
+        <input type="password" id="auth-password" placeholder="Enter password..." required minlength="6" autocomplete="current-password">
+      </div>
+    </div>
+    <!-- Avatar Selection Grid (Shown only on Register Tab) -->
+    <div class="avatar-selection" id="avatar-selection-wrapper" style="display: none;">
+      <label>Select Avatar</label>
+      <div class="avatar-grid">
+        <div class="avatar-option selected" onclick="selectAvatar(0)" data-seed="Leo">
+          <img src="https://api.dicebear.com/7.x/bottts/svg?seed=Leo" alt="Avatar Leo">
+        </div>
+        <div class="avatar-option" onclick="selectAvatar(1)" data-seed="Luna">
+          <img src="https://api.dicebear.com/7.x/bottts/svg?seed=Luna" alt="Avatar Luna">
+        </div>
+        <div class="avatar-option" onclick="selectAvatar(2)" data-seed="Milo">
+          <img src="https://api.dicebear.com/7.x/bottts/svg?seed=Milo" alt="Avatar Milo">
+        </div>
+        <div class="avatar-option" onclick="selectAvatar(3)" data-seed="Oliver">
+          <img src="https://api.dicebear.com/7.x/bottts/svg?seed=Oliver" alt="Avatar Oliver">
+        </div>
+      </div>
+    </div>
+    <button type="submit" class="auth-btn" id="auth-submit-btn">Sign In</button>
+  </form>
+</div>
+
+<!-- 2. CHAT VIEW (PREMIUM DUAL LAYOUT) -->
+<div id="chat-view">
+  <div class="chat-app-container">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-icon">💬</span>
+          <span class="brand-name">Infinity Chat</span>
+        </div>
+        <div class="status-dot-wrapper">
+          <span id="ws-status-dot" class="pulse-dot"></span>
+        </div>
+      </div>
+
+      <div class="sidebar-content">
+        <!-- Current User Profile Card -->
+        <div>
+          <div class="section-title">My Profile</div>
+          <div class="user-profile-widget">
+            <img id="my-profile-avatar" src="https://api.dicebear.com/7.x/bottts/svg?seed=Leo" alt="My Avatar" class="user-profile-avatar">
+            <div class="user-profile-info">
+              <div id="my-profile-name" class="user-profile-name">Username</div>
+              <div class="user-profile-role">Active Member</div>
+            </div>
+            <button onclick="handleLogout()" class="logout-btn" title="Log Out">🚪</button>
+          </div>
+        </div>
+
+        <!-- Rooms & Groups Section -->
+        <div>
+          <div class="section-header-row">
+            <div class="section-title">Rooms & Groups</div>
+            <button class="add-group-btn" onclick="openCreateGroupModal()" title="Create New Group">+</button>
+          </div>
+          <div class="rooms-list-container" id="rooms-list-box">
+            <!-- Lounge room and group chats will be rendered here -->
+          </div>
+        </div>
+
+        <!-- Direct Messages Section -->
+        <div>
+          <div class="section-title">Direct Messages (<span id="online-count">0</span> online)</div>
+          <div class="online-users-list" id="dms-list-box">
+            <!-- Populated dynamically with all users showing online status -->
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTRAL MESSAGING PANEL -->
+    <main class="chat-panel">
+      <div class="chat-header">
+        <div class="chat-header-info">
+          <div class="chat-header-title" id="active-chat-title">Lounge Chat</div>
+          <div class="chat-header-subtitle" id="active-chat-subtitle">Secure, real-time message stream</div>
+        </div>
+        <!-- ✅ UPDATED: Themed header action buttons (no more loud green/orange/red) -->
+        <div class="chat-header-actions" id="chat-header-actions">
+          <button id="manage-group-btn" class="header-action-btn header-action-manage" onclick="openManageGroupModal()">
+            + Add Member
+          </button>
+          <button id="leave-group-btn" class="header-action-btn header-action-leave" onclick="leaveGroup()">
+            Leave Group
+          </button>
+        </div>
+      </div>
+
+      <!-- Chat history message logs -->
+      <div class="chat-messages-container" id="chat-box"></div>
+
+      <!-- Composer -->
+      <div class="chat-composer">
+        <form class="composer-form" onsubmit="handleSendMessage(event)">
+          <div class="composer-input-wrapper">
+            <input type="text" id="composer-message-input" placeholder="Type a secure, encrypted message..." disabled required autocomplete="off">
+          </div>
+          <button type="submit" id="composer-send-btn" class="composer-send-btn" disabled>
+            <span>Send</span>
+            <span>✈️</span>
+          </button>
+        </form>
+      </div>
+    </main>
+
+  </div>
+</div>
+
+<!-- 3. PREMIUM GROUP CREATOR MODAL -->
+<div id="group-modal" class="modal-overlay">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2>Create Group Chat</h2>
+      <button class="modal-close" onclick="closeCreateGroupModal()">×</button>
+    </div>
+    <div class="modal-body">
+      <form id="create-group-form" onsubmit="handleCreateGroup(event)">
+        <div class="form-group">
+          <label for="group-name-input">Group Name</label>
+          <div class="input-wrapper">
+            <input type="text" id="group-name-input" placeholder="Enter group name..." required minlength="3" maxlength="20">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Select Members</label>
+          <div id="group-members-select-box" class="members-select-list">
+            <!-- Populated dynamically with checkboxes -->
+          </div>
+        </div>
+        <button type="submit" class="auth-btn" style="margin-top: 15px; width: 100%;">Create Group</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- 4. MANAGE GROUP MODAL -->
+<div id="manage-group-modal" class="modal-overlay">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2>Manage Members</h2>
+      <button class="modal-close" onclick="closeManageGroupModal()">×</button>
+    </div>
+    <div class="modal-body">
+      <form id="manage-group-form" onsubmit="handleUpdateGroupMembers(event)">
+        <div class="form-group">
+          <label>Update Members</label>
+          <div id="manage-members-select-box" class="members-select-list">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+        <button type="submit" class="auth-btn" style="margin-top: 15px; width: 100%;">Save Changes</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ==========================================
+  // APP STATE
+  // ==========================================
+  let currentUser = null;
+  let socket = null;
+  let activeRoomId = 'lounge';
+  let allUsers = [];
+  let allGroups = [];
+  let unreadCounts = {}; // roomId -> unread number
+
+  // DOM References
+  const authView = document.getElementById('auth-view');
+  const chatView = document.getElementById('chat-view');
+  const authForm = document.getElementById('auth-form-el');
+  const authSubmitBtn = document.getElementById('auth-submit-btn');
+  const authErrorBox = document.getElementById('auth-error-box');
+  const avatarSelectionWrapper = document.getElementById('avatar-selection-wrapper');
+  const chatBox = document.getElementById('chat-box');
+  const messageInput = document.getElementById('composer-message-input');
+  const sendBtn = document.getElementById('composer-send-btn');
+  const wsStatusDot = document.getElementById('ws-status-dot');
+  const chatHeaderTitle = document.getElementById('active-chat-title');
+  const chatHeaderSubtitle = document.getElementById('active-chat-subtitle');
+  const chatHeaderActions = document.getElementById('chat-header-actions');
+  const manageGroupBtn = document.getElementById('manage-group-btn');
+  const leaveGroupBtn = document.getElementById('leave-group-btn');
+  const groupModal = document.getElementById('group-modal');
+  const manageGroupModal = document.getElementById('manage-group-modal');
+  const groupNameInput = document.getElementById('group-name-input');
+  const groupMembersSelectBox = document.getElementById('group-members-select-box');
+  const manageMembersSelectBox = document.getElementById('manage-members-select-box');
+  const roomsListBox = document.getElementById('rooms-list-box');
+  const dmsListBox = document.getElementById('dms-list-box');
+  const onlineCountEl = document.getElementById('online-count');
+  const banner = document.getElementById('notification-banner');
+  const bannerText = document.getElementById('notification-text');
+
+  let selectedAvatar = `https://api.dicebear.com/7.x/bottts/svg?seed=Leo`;
+
+  // ==========================================
+  // INIT
+  // ==========================================
+  async function initApp() {
+    const token = localStorage.getItem('chat_token');
+    if (token) {
+      try {
+        const res = await fetch('/api/auth/me', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          currentUser = data.user;
+          showChatView();
+          return;
+        }
+      } catch (e) { /* fall through */ }
+    }
+    authView.style.display = 'flex';
+    chatView.style.display = 'none';
+  }
+
+  function showChatView() {
+    authView.style.display = 'none';
+    chatView.style.display = 'flex';
+    document.getElementById('my-profile-name').textContent = currentUser.username;
+    document.getElementById('my-profile-avatar').src = currentUser.avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${currentUser.username}`;
+    connectWebSocket();
+    fetchUsersAndGroups();
+  }
+
+  // ==========================================
+  // AUTH
+  // ==========================================
+  function switchTab(tab) {
+    const isLogin = tab === 'login';
+    document.getElementById('tab-login').classList.toggle('active', isLogin);
+    document.getElementById('tab-register').classList.toggle('active', !isLogin);
+    document.getElementById('auth-subtitle').textContent = isLogin
+      ? 'Enter credentials to join the secure lounge'
+      : 'Create your secure account';
+    avatarSelectionWrapper.style.display = isLogin ? 'none' : 'flex';
+    authSubmitBtn.textContent = isLogin ? 'Sign In' : 'Register';
+    authErrorBox.style.display = 'none';
+  }
+
+  function selectAvatar(index) {
+    const seeds = ['Leo', 'Luna', 'Milo', 'Oliver'];
+    const options = document.querySelectorAll('.avatar-option');
+    options.forEach(o => o.classList.remove('selected'));
+    options[index].classList.add('selected');
+    selectedAvatar = `https://api.dicebear.com/7.x/bottts/svg?seed=${seeds[index]}`;
+  }
+
+  async function handleAuthSubmit(event) {
+    event.preventDefault();
+    const isLogin = document.getElementById('tab-login').classList.contains('active');
+    const username = document.getElementById('auth-username').value.trim();
+    const password = document.getElementById('auth-password').value;
+
+    authSubmitBtn.disabled = true;
+    authSubmitBtn.textContent = isLogin ? 'Signing In...' : 'Registering...';
+    authErrorBox.style.display = 'none';
+
+    try {
+      const endpoint = isLogin ? '/api/auth/login' : '/api/auth/signup';
+      const body = isLogin ? { username, password } : { username, password, avatar: selectedAvatar };
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+
+      if (res.ok && data.success) {
+        localStorage.setItem('chat_token', data.token);
+        currentUser = data.user;
+        showChatView();
+      } else {
+        authErrorBox.textContent = data.error || 'Authentication failed.';
+        authErrorBox.style.display = 'block';
+      }
+    } catch (err) {
+      authErrorBox.textContent = 'Network error. Please try again.';
+      authErrorBox.style.display = 'block';
+    } finally {
+      authSubmitBtn.disabled = false;
+      authSubmitBtn.textContent = isLogin ? 'Sign In' : 'Register';
+    }
+  }
+
+  // ==========================================
+  // WEBSOCKET
+  // ==========================================
+  function connectWebSocket() {
+    const token = localStorage.getItem('chat_token');
+    const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${wsProtocol}//${location.host}?token=${token}`;
+
+    wsStatusDot.className = 'pulse-dot reconnecting';
+    socket = new WebSocket(wsUrl);
+
+    socket.onopen = () => {
+      wsStatusDot.className = 'pulse-dot connected';
+      messageInput.disabled = false;
+      sendBtn.disabled = false;
+    };
+
+    socket.onclose = () => {
+      wsStatusDot.className = 'pulse-dot';
+      messageInput.disabled = true;
+      sendBtn.disabled = true;
+      // Attempt reconnect after 3s
+      setTimeout(() => {
+        if (currentUser) connectWebSocket();
+      }, 3000);
+    };
+
+    socket.onerror = () => {
+      wsStatusDot.className = 'pulse-dot';
+    };
+
+    socket.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        handleSocketEvent(data);
+      } catch (e) { /* ignore bad frames */ }
+    };
+  }
+
+  function handleSocketEvent(data) {
+    switch (data.type) {
+      case 'system':
+        appendSystemMsg(data.message);
+        break;
+      case 'notification':
+        triggerAlert(data.message, data.timestamp);
+        break;
+      case 'online_list':
+        renderOnlineUsers(data.users);
+        break;
+      case 'history':
+        if (data.roomId === activeRoomId) {
+          chatBox.innerHTML = '';
+          (data.messages || []).forEach(msg => {
+            if (msg.type === 'chat') appendChatMsg(msg);
+            else if (msg.type === 'system') appendSystemMsg(msg.message || msg.content);
+          });
+        }
+        break;
+      case 'chat':
+        if (data.roomId === activeRoomId) {
+          appendChatMsg(data);
+        } else {
+          unreadCounts[data.roomId] = (unreadCounts[data.roomId] || 0) + 1;
+          renderRoomsList();
+        }
+        break;
+      case 'user_registered':
+        fetchUsersAndGroups();
+        break;
+      case 'group_created':
+      case 'group_updated':
+        fetchUsersAndGroups();
+        break;
+    }
+  }
+
+  // ==========================================
+  // USERS & GROUPS
+  // ==========================================
+  async function fetchUsersAndGroups() {
+    const token = localStorage.getItem('chat_token');
+    try {
+      const [usersRes, groupsRes] = await Promise.all([
+        fetch('/api/users', { headers: { 'Authorization': `Bearer ${token}` } }),
+        fetch('/api/groups', { headers: { 'Authorization': `Bearer ${token}` } })
+      ]);
+      const usersData = await usersRes.json();
+      const groupsData = await groupsRes.json();
+
+      if (usersData.success) allUsers = usersData.users;
+      if (groupsData.success) allGroups = groupsData.groups;
+
+      renderRoomsList();
+      renderOnlineUsers([]);
+    } catch (err) {
+      console.error('[FETCH USERS/GROUPS ERROR]', err);
+    }
+  }
+
+  function renderRoomsList() {
+    roomsListBox.innerHTML = '';
+
+    // Lounge room
+    const loungeItem = document.createElement('div');
+    loungeItem.className = `online-user-item${activeRoomId === 'lounge' ? ' selected' : ''}`;
+    loungeItem.onclick = () => switchRoom('lounge');
+    const loungeUnread = unreadCounts['lounge'];
+    loungeItem.innerHTML = `
+      <div class="room-icon-badge">💬</div>
+      <span class="online-user-name">Lounge Chat</span>
+      ${loungeUnread ? `<span class="unread-badge">${loungeUnread}</span>` : ''}
+    `;
+    roomsListBox.appendChild(loungeItem);
+
+    // Group rooms
+    allGroups.forEach(group => {
+      const roomId = `group_${group._id}`;
+      const item = document.createElement('div');
+      item.className = `online-user-item${activeRoomId === roomId ? ' selected' : ''}`;
+      item.onclick = () => switchRoom(roomId);
+      const unread = unreadCounts[roomId];
+      item.innerHTML = `
+        <div class="avatar-wrapper">
+          <img src="${group.avatar || 'https://api.dicebear.com/7.x/initials/svg?seed=' + encodeURIComponent(group.name)}" class="online-user-avatar" alt="${group.name}">
+        </div>
+        <span class="online-user-name">${group.name}</span>
+        ${unread ? `<span class="unread-badge">${unread}</span>` : ''}
+      `;
+      roomsListBox.appendChild(item);
+    });
+  }
+
+  function renderOnlineUsers(onlineList) {
+    const onlineSet = new Set(onlineList.map(u => u.username));
+    onlineCountEl.textContent = onlineList.length;
+    dmsListBox.innerHTML = '';
+
+    allUsers.filter(u => u.username !== currentUser.username).forEach(user => {
+      const dmRoomId = `dm_${[currentUser.username, user.username].sort().join('_')}`;
+      const isOnline = onlineSet.has(user.username);
+      const onlineInfo = onlineList.find(o => o.username === user.username);
+      const avatarSrc = onlineInfo?.avatar || user.avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${user.username}`;
+
+      const item = document.createElement('div');
+      item.className = `online-user-item${activeRoomId === dmRoomId ? ' selected' : ''}`;
+      item.onclick = () => switchRoom(dmRoomId);
+      const unread = unreadCounts[dmRoomId];
+      item.innerHTML = `
+        <div class="avatar-wrapper">
+          <img src="${avatarSrc}" class="online-user-avatar" alt="${user.username}">
+          <span class="online-indicator ${isOnline ? 'online' : 'offline'}"></span>
+        </div>
+        <span class="online-user-name">${user.username}</span>
+        ${unread ? `<span class="unread-badge">${unread}</span>` : ''}
+      `;
+      dmsListBox.appendChild(item);
+    });
+  }
+
+  function switchRoom(roomId) {
+    activeRoomId = roomId;
+    unreadCounts[roomId] = 0;
+    chatBox.innerHTML = '';
+
+    // Update header
+    if (roomId === 'lounge') {
+      chatHeaderTitle.textContent = 'Lounge Chat';
+      chatHeaderSubtitle.textContent = 'Secure, real-time message stream';
+      chatHeaderActions.style.display = 'none';
+    } else if (roomId.startsWith('dm_')) {
+      let other = roomId.substring(3);
+      if (other.startsWith(`${currentUser.username}_`)) other = other.substring(currentUser.username.length + 1);
+      else if (other.endsWith(`_${currentUser.username}`)) other = other.substring(0, other.length - currentUser.username.length - 1);
+      chatHeaderTitle.textContent = `@${other}`;
+      chatHeaderSubtitle.textContent = 'Private direct message';
+      chatHeaderActions.style.display = 'none';
+    } else if (roomId.startsWith('group_')) {
+      const groupId = roomId.replace('group_', '');
+      const group = allGroups.find(g => String(g._id) === groupId);
+      chatHeaderTitle.textContent = group ? group.name : 'Group Chat';
+      chatHeaderSubtitle.textContent = 'Private group channel';
+
+      // Show group actions; only creator sees Manage Members
+      chatHeaderActions.style.display = 'flex';
+      if (group && group.creator === currentUser.username) {
+        manageGroupBtn.style.display = 'inline-flex';
+      } else {
+        manageGroupBtn.style.display = 'none';
+      }
+    }
+
+    // Request history from server
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: 'get_history', roomId }));
+    }
+
+    renderRoomsList();
+    renderOnlineUsers([]);
+  }
+
+  // ==========================================
+  // MODALS
+  // ==========================================
+  function openCreateGroupModal() {
+    groupNameInput.value = '';
+    groupMembersSelectBox.innerHTML = '';
+    allUsers.filter(u => u.username !== currentUser.username).forEach(user => {
+      const item = document.createElement('div');
+      item.className = 'member-select-item';
+      item.innerHTML = `
+        <label class="member-select-label">
+          <input type="checkbox" name="members" value="${user.username}">
+          <img src="${user.avatar || 'https://api.dicebear.com/7.x/bottts/svg?seed=' + user.username}" class="member-select-avatar" alt="${user.username}">
+          <span class="member-select-name">${user.username}</span>
+        </label>
+      `;
+      groupMembersSelectBox.appendChild(item);
+    });
+    groupModal.classList.add('visible');
+  }
+
+  function closeCreateGroupModal() {
+    groupModal.classList.remove('visible');
+  }
+
+  function openManageGroupModal() {
+    if (!activeRoomId.startsWith('group_')) return;
+    const groupId = activeRoomId.replace('group_', '');
+    const group = allGroups.find(g => String(g._id) === groupId);
+    if (!group) return;
+
+    manageMembersSelectBox.innerHTML = '';
+    allUsers.filter(u => u.username !== currentUser.username).forEach(user => {
+      const isMember = group.members.includes(user.username);
+      const item = document.createElement('div');
+      item.className = 'member-select-item';
+      item.innerHTML = `
+        <label class="member-select-label">
+          <input type="checkbox" name="manage_members" value="${user.username}" ${isMember ? 'checked' : ''}>
+          <img src="${user.avatar || 'https://api.dicebear.com/7.x/bottts/svg?seed=' + user.username}" class="member-select-avatar" alt="${user.username}">
+          <span class="member-select-name">${user.username}</span>
+        </label>
+      `;
+      manageMembersSelectBox.appendChild(item);
+    });
+    manageGroupModal.classList.add('visible');
+  }
+
+  function closeManageGroupModal() {
+    manageGroupModal.classList.remove('visible');
+  }
+
+  async function handleUpdateGroupMembers(event) {
+    event.preventDefault();
+    if (!activeRoomId.startsWith('group_')) return;
+    const groupId = activeRoomId.replace('group_', '');
+    const checked = manageMembersSelectBox.querySelectorAll('input[name="manage_members"]:checked');
+    const selectedMembers = Array.from(checked).map(c => c.value);
+    const token = localStorage.getItem('chat_token');
+    try {
+      const res = await fetch(`/api/groups/${groupId}/members`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ members: selectedMembers })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        closeManageGroupModal();
+        await fetchUsersAndGroups();
+        switchRoom(activeRoomId);
+      } else {
+        alert(data.error || 'Failed to update members.');
+      }
+    } catch (err) {
+      console.error('[UPDATE MEMBERS FAIL]', err);
+      alert('An error occurred during update.');
+    }
+  }
+
+  async function leaveGroup() {
+    if (!activeRoomId.startsWith('group_')) return;
+    if (!confirm('Are you sure you want to leave this group chat?')) return;
+    const groupId = activeRoomId.replace('group_', '');
+    const token = localStorage.getItem('chat_token');
+    try {
+      const res = await fetch(`/api/groups/${groupId}/leave`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        await fetchUsersAndGroups();
+        switchRoom('lounge');
+      } else {
+        alert(data.error || 'Failed to leave group.');
+      }
+    } catch (err) {
+      console.error('[LEAVE GROUP FAIL]', err);
+      alert('An error occurred while leaving.');
+    }
+  }
+
+  async function handleCreateGroup(event) {
+    event.preventDefault();
+    const name = groupNameInput.value.trim();
+    if (!name) return;
+    const checked = groupMembersSelectBox.querySelectorAll('input[name="members"]:checked');
+    const selectedMembers = Array.from(checked).map(c => c.value);
+    if (selectedMembers.length === 0) {
+      alert('Please select at least one member to create a group chat.');
+      return;
+    }
+    const token = localStorage.getItem('chat_token');
+    try {
+      const res = await fetch('/api/groups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ name, members: selectedMembers })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        closeCreateGroupModal();
+        await fetchUsersAndGroups();
+        switchRoom(`group_${data.group._id}`);
+      } else {
+        alert(data.error || 'Failed to create group.');
+      }
+    } catch (err) {
+      console.error('[GROUP CREATION FAIL]', err);
+      alert('An error occurred during group creation.');
+    }
+  }
+
+  // ==========================================
+  // MESSAGES
+  // ==========================================
+  function appendSystemMsg(msg) {
+    const el = document.createElement('div');
+    el.className = 'msg-system';
+    el.textContent = msg;
+    chatBox.appendChild(el);
+    chatBox.scrollTop = chatBox.scrollHeight;
+  }
+
+  function appendChatMsg(payload) {
+    const el = document.createElement('div');
+    const isMe = payload.username === currentUser.username;
+    el.className = `msg-wrapper ${isMe ? 'me' : 'other'}`;
+    const rawTime = new Date(payload.timestamp);
+    const formattedTime = isNaN(rawTime) ? 'Recent' : rawTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    el.innerHTML = `
+      <img src="${payload.avatar || 'https://api.dicebear.com/7.x/bottts/svg?seed=' + payload.username}" alt="${payload.username}" class="msg-avatar">
+      <div class="msg-body-wrapper">
+        <div class="msg-meta">
+          <span class="msg-sender">${payload.username}</span>
+          <span class="msg-time">${formattedTime}</span>
+        </div>
+        <div class="msg-bubble">
+          <span class="msg-text-content"></span>
+        </div>
+      </div>
+    `;
+    // XSS-safe: use textContent explicitly
+    el.querySelector('.msg-text-content').textContent = payload.message;
+    chatBox.appendChild(el);
+    chatBox.scrollTop = chatBox.scrollHeight;
+  }
+
+  function handleSendMessage(event) {
+    event.preventDefault();
+    const text = messageInput.value.trim();
+    if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ roomId: activeRoomId, message: text }));
+    messageInput.value = '';
+  }
+
+  async function handleLogout() {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch (e) {
+      console.error("Logout request failed", e);
+    }
+    if (socket) socket.close();
+    localStorage.removeItem('chat_token');
+    currentUser = null;
+    activeRoomId = 'lounge';
+    unreadCounts = {};
+    document.getElementById('auth-username').value = '';
+    document.getElementById('auth-password').value = '';
+    authSubmitBtn.disabled = false;
+    authSubmitBtn.textContent = 'Sign In';
+    switchTab('login');
+    authView.style.display = 'flex';
+    chatView.style.display = 'none';
+  }
+
+  function triggerAlert(message, time) {
+    const rawTime = new Date(time);
+    const formattedTime = isNaN(rawTime) ? 'Now' : rawTime.toLocaleTimeString();
+    bannerText.innerHTML = `<strong>Lounge Broadcast [${formattedTime}]:</strong> <span id="banner-text-val"></span>`;
+    bannerText.querySelector('#banner-text-val').textContent = message;
+    banner.className = 'visible';
+    setTimeout(closeNotification, 8000);
+  }
+
+  function closeNotification() {
+    banner.className = '';
+  }
+
+  // Startup
+  initApp();
+</script>
+</body>
+</html>
