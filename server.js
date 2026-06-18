@@ -42,7 +42,7 @@ const localDbMock = {
   },
 
   async getAllUsers() {
-    return this.users.map(u => ({ username: u.username, avatar: u.avatar }));
+    return this.users.map(u => ({ username: u.username, avatar: u.avatar, bio: u.bio || '', description: u.description || '' }));
   },
 
   async createUser(username, hashedPassword, avatar) {
@@ -51,10 +51,21 @@ const localDbMock = {
       username,
       password: hashedPassword,
       avatar: avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${username}`,
+      bio: '',
+      description: '',
       createdAt: new Date()
     };
     this.users.push(newUser);
     return newUser;
+  },
+
+  async updateUserProfile(username, { bio, description }) {
+    const user = this.users.find(u => u.username.toLowerCase() === username.toLowerCase());
+    if (user) {
+      if (typeof bio === 'string') user.bio = bio;
+      if (typeof description === 'string') user.description = description;
+    }
+    return user;
   },
 
   async getRecentMessages(roomId = 'lounge', limit = 50) {
@@ -128,6 +139,8 @@ if (mongoUri) {
     username: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true },
     avatar: { type: String },
+    bio: { type: String, default: '', maxlength: 120 },
+    description: { type: String, default: '', maxlength: 500 },
     createdAt: { type: Date, default: Date.now }
   });
   User = mongoose.model('User', userSchema);
@@ -362,7 +375,7 @@ app.post('/api/auth/signup', async (req, res) => {
     res.status(201).json({
       success: true,
       token,
-      user: { id: user._id, username: user.username, avatar: user.avatar }
+      user: { id: user._id, username: user.username, avatar: user.avatar, bio: user.bio || '', description: user.description || '' }
     });
   } catch (error) {
     console.error('[SIGNUP ERROR]', error);
@@ -415,7 +428,7 @@ app.post('/api/auth/login', async (req, res) => {
     res.status(200).json({
       success: true,
       token,
-      user: { id: user._id, username: user.username, avatar: user.avatar }
+      user: { id: user._id, username: user.username, avatar: user.avatar, bio: user.bio || '', description: user.description || '' }
     });
   } catch (error) {
     console.error('[LOGIN ERROR]', error);
@@ -424,8 +437,75 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 // get current user details
+// NOTE: this now does a fresh DB/mock lookup instead of just echoing back the
+// decoded JWT. The token only ever holds what was true at login time (id,
+// username, avatar) and never carries bio/description, so returning req.user
+// directly would always show stale/empty profile data after a refresh.
 app.get('/api/auth/me', authenticateToken, async (req, res) => {
-  res.status(200).json({ success: true, user: req.user });
+  try {
+    let user;
+    if (isMongoConnected) {
+      user = await User.findOne({ username: req.user.username });
+    } else {
+      user = await localDbMock.findUser(req.user.username);
+    }
+
+    if (!user) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    res.status(200).json({
+      success: true,
+      user: {
+        id: user._id,
+        username: user.username,
+        avatar: user.avatar,
+        bio: user.bio || '',
+        description: user.description || ''
+      }
+    });
+  } catch (error) {
+    console.error('[GET ME ERROR]', error);
+    res.status(500).json({ error: 'Failed to retrieve user.' });
+  }
+});
+
+// update profile (bio & description)
+app.put('/api/auth/profile', authenticateToken, async (req, res) => {
+  try {
+    let { bio, description } = req.body;
+    bio = typeof bio === 'string' ? bio.trim().slice(0, 120) : '';
+    description = typeof description === 'string' ? description.trim().slice(0, 500) : '';
+
+    let updatedUser;
+    if (isMongoConnected) {
+      updatedUser = await User.findOneAndUpdate(
+        { username: req.user.username },
+        { bio, description },
+        { new: true }
+      );
+    } else {
+      updatedUser = await localDbMock.updateUserProfile(req.user.username, { bio, description });
+    }
+
+    if (!updatedUser) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    res.status(200).json({
+      success: true,
+      user: {
+        id: updatedUser._id,
+        username: updatedUser.username,
+        avatar: updatedUser.avatar,
+        bio: updatedUser.bio,
+        description: updatedUser.description
+      }
+    });
+  } catch (error) {
+    console.error('[PROFILE UPDATE ERROR]', error);
+    res.status(500).json({ error: 'Failed to update profile.' });
+  }
 });
 
 // logout endpoint to clear cookie
@@ -439,8 +519,8 @@ app.get('/api/users', authenticateToken, async (req, res) => {
   try {
     let usersList = [];
     if (isMongoConnected) {
-      const dbUsers = await User.find({}, 'username avatar');
-      usersList = dbUsers.map(u => ({ username: u.username, avatar: u.avatar }));
+      const dbUsers = await User.find({}, 'username avatar bio description');
+      usersList = dbUsers.map(u => ({ username: u.username, avatar: u.avatar, bio: u.bio || '', description: u.description || '' }));
     } else {
       usersList = await localDbMock.getAllUsers();
     }
